@@ -1,60 +1,38 @@
-import React from 'react';
-import { AlertCircle, CheckCircle, Info, X } from 'lucide-react';
+import React from 'react'
+import { CheckCircle, XCircle, Info, AlertTriangle } from 'lucide-react'
 
-const Alert = ({ 
-  children, 
-  variant = 'info', 
-  className = '', 
-  onClose,
-  ...props 
-}) => {
+const Alert = ({ type = 'info', message, className = '' }) => {
   const variants = {
-    info: {
-      container: 'bg-blue-50 border-blue-200 text-blue-800',
-      icon: Info,
-      iconColor: 'text-blue-400',
-    },
     success: {
-      container: 'bg-green-50 border-green-200 text-green-800',
       icon: CheckCircle,
-      iconColor: 'text-green-400',
+      classes: 'bg-green-50 border-green-200 text-green-800',
+      iconColor: 'text-green-500'
     },
     error: {
-      container: 'bg-red-50 border-red-200 text-red-800',
-      icon: AlertCircle,
-      iconColor: 'text-red-400',
+      icon: XCircle,
+      classes: 'bg-red-50 border-red-200 text-red-800',
+      iconColor: 'text-red-500'
     },
-  };
+    info: {
+      icon: Info,
+      classes: 'bg-blue-50 border-blue-200 text-blue-800',
+      iconColor: 'text-blue-500'
+    },
+    warning: {
+      icon: AlertTriangle,
+      classes: 'bg-yellow-50 border-yellow-200 text-yellow-800',
+      iconColor: 'text-yellow-500'
+    }
+  }
   
-  const config = variants[variant];
-  const Icon = config.icon;
-  
-  const classes = `border rounded-md p-4 ${config.container} ${className}`;
+  const { icon: Icon, classes, iconColor } = variants[type]
   
   return (
-    <div className={classes} {...props}>
-      <div className="flex items-start">
-        <div className="flex-shrink-0">
-          <Icon className={`w-5 h-5 ${config.iconColor}`} />
-        </div>
-        <div className="ml-3 flex-1">
-          <div className="text-sm">
-            {children}
-          </div>
-        </div>
-        {onClose && (
-          <div className="ml-auto pl-3">
-            <button
-              onClick={onClose}
-              className={`inline-flex rounded-md p-1.5 focus:outline-none focus:ring-2 focus:ring-offset-2 ${config.iconColor} hover:bg-opacity-20`}
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-      </div>
+    <div className={`border rounded-md p-4 flex items-start space-x-3 animate-fade-in ${classes} ${className}`}>
+      <Icon className={`w-5 h-5 mt-0.5 flex-shrink-0 ${iconColor}`} />
+      <p className="text-sm font-medium">{message}</p>
     </div>
-  );
-};
+  )
+}
 
-export default Alert;
+export default Alert

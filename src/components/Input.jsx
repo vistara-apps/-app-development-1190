@@ -1,32 +1,52 @@
-import React from 'react';
+import React from 'react'
 
 const Input = ({ 
-  type = 'text', 
+  type = 'text',
   variant = 'text',
-  className = '', 
-  error = false,
+  label,
+  error,
+  className = '',
+  children,
   ...props 
 }) => {
-  const baseClasses = 'w-full px-4 py-3 border rounded-md transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-0';
+  const baseClasses = 'w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-colors'
+  const errorClasses = error ? 'border-red-500' : 'border-gray-300'
   
-  const variants = {
-    text: 'border-gray-300 focus:ring-primary focus:border-transparent',
-    select: 'border-gray-300 focus:ring-primary focus:border-transparent bg-surface',
-  };
-  
-  const errorClasses = error 
-    ? 'border-red-300 focus:ring-red-500 focus:border-red-500' 
-    : variants[variant];
-  
-  const classes = `${baseClasses} ${errorClasses} ${className}`;
+  if (variant === 'select') {
+    return (
+      <div className={className}>
+        {label && (
+          <label className="block text-sm font-medium text-text-primary mb-2">
+            {label}
+          </label>
+        )}
+        <select className={`${baseClasses} ${errorClasses}`} {...props}>
+          {children}
+        </select>
+        {error && (
+          <p className="mt-1 text-sm text-red-600">{error}</p>
+        )}
+      </div>
+    )
+  }
   
   return (
-    <input
-      type={type}
-      className={classes}
-      {...props}
-    />
-  );
-};
+    <div className={className}>
+      {label && (
+        <label className="block text-sm font-medium text-text-primary mb-2">
+          {label}
+        </label>
+      )}
+      <input 
+        type={type}
+        className={`${baseClasses} ${errorClasses}`}
+        {...props}
+      />
+      {error && (
+        <p className="mt-1 text-sm text-red-600">{error}</p>
+      )}
+    </div>
+  )
+}
 
-export default Input;
+export default Input

@@ -1,179 +1,324 @@
-import React, { useState, useEffect } from 'react';
-import { TrendingUp, ArrowRightLeft, Code, BarChart3 } from 'lucide-react';
-import Navbar from './components/Navbar';
-import ConversionForm from './components/ConversionForm';
-import RateDisplay from './components/RateDisplay';
-import DataTable from './components/DataTable';
-import ApiDocumentation from './components/ApiDocumentation';
-import Button from './components/Button';
-import { fetchExchangeRates, SUPPORTED_CURRENCIES } from './services/currencyApi';
+import React, { useState, useEffect } from 'react'
+import Navbar from './components/Navbar'
+import ConversionForm from './components/ConversionForm'
+import RateDisplay from './components/RateDisplay'
+import DataTable from './components/DataTable'
+import Alert from './components/Alert'
+import { CurrencyService } from './services/CurrencyService'
+import { UserService } from './services/UserService'
 
 function App() {
-  const [activeTab, setActiveTab] = useState('converter');
-  const [ratesData, setRatesData] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [user, setUser] = useState(null)
+  const [rates, setRates] = useState({})
+  const [conversionResult, setConversionResult] = useState(null)
+  const [popularRates, setPopularRates] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState(null)
+  const [success, setSuccess] = useState(null)
 
-  // Load initial data for table view
   useEffect(() => {
-    if (activeTab === 'rates') {
-      loadTableData();
+    // Load user from localStorage
+    const savedUser = UserService.getCurrentUser()
+    if (savedUser) {
+      setUser(savedUser)
     }
-  }, [activeTab]);
+    loadPopularRates()
+  }, [])
 
-  const loadTableData = async () => {
-    setLoading(true);
+  const loadPopularRates = async () => {
     try {
-      const data = await fetchExchangeRates('USD');
-      const tableData = Object.entries(data.rates)
-        .filter(([currency]) => currency !== 'USD')
+      const popularCurrencies = ['EUR', 'GBP', 'JPY', 'CAD', 'AUD', 'CHF']
+      const ratesData = await CurrencyService.getExchangeRates('USD', popularCurrencies)
+      
+      const formattedRates = Object.entries(ratesData.conversion_rates || {})
+        .filter(([currency]) => popularCurrencies.includes(currency))
         .map(([currency, rate]) => ({
           currency,
-          rate,
-          change: null, // Placeholder for future implementation
-        }));
-      setRatesData(tableData);
-    } catch (error) {
-      console.error('Failed to load table data:', error);
-      setRatesData([]);
+          rate: parseFloat(rate).toFixed(4),
+          change: (Math.random() - 0.5) * 0.02, // Mock change data
+          timestamp: new Date().toISOString()
+        }))
+      
+      setPopularRates(formattedRates)
+      setRates(ratesData.conversion_rates || {})
+    } catch (err) {
+      console.error('Failed to load popular rates:', err)
+    }
+  }
+
+  const handleConversion = async (fromCurrency, toCurrency, amount) => {
+    setLoading(true)
+    setError(null)
+    
+    try {
+      // Check rate limits for current user
+      if (user && !UserService.checkRateLimit(user.userId)) {
+        throw new Error('Rate limit exceeded. Please upgrade your plan or wait.')
+      }
+
+      const result = await CurrencyService.convertCurrency(fromCurrency, toCurrency, amount)
+      
+      setConversionResult({
+        from: fromCurrency,
+        to: toCurrency,
+        amount: amount,
+        result: result.convertedAmount,
+        rate: result.rate,
+        timestamp: new Date().toISOString(),
+        provider: result.provider
+      })
+
+      // Update user request count
+      if (user) {
+        UserService.incrementRequestCount(user.userId)
+        setUser(UserService.getCurrentUser())
+      }
+
+      setSuccess('Conversion completed successfully!')
+      setTimeout(() => setSuccess(null), 3000)
+    } catch (err) {
+      setError(err.message)
+      setTimeout(() => setError(null), 5000)
     } finally {
-      setLoading(false);
+      setLoading(false)
     }
-  };
+  }
 
-  const tabs = [
-    { id: 'converter', name: 'Converter', icon: ArrowRightLeft },
-    { id: 'rates', name: 'Live Rates', icon: TrendingUp },
-    { id: 'table', name: 'Rate Table', icon: BarChart3 },
-    { id: 'api', name: 'API Docs', icon: Code },
-  ];
+  const handleBulkConversion = async (fromCurrency, toCurrencies, amount) => {
+    setLoading(true)
+    setError(null)
+    
+    try {
+      if (user && !UserService.checkRateLimit(user.userId, toCurrencies.length)) {
+        throw new Error('Rate limit exceeded for bulk conversion. Please upgrade your plan.')
+      }
 
-  const renderTabContent = () => {
-    switch (activeTab) {
-      case 'converter':
-        return (
-          <div className="space-y-8">
-            <ConversionForm variant="single" />
-            <RateDisplay variant="single" />
-          </div>
-        );
-      case 'rates':
-        return <RateDisplay variant="historical" />;
-      case 'table':
-        return <DataTable variant="paginated" data={ratesData || []} loading={loading} />;
-      case 'api':
-        return <ApiDocumentation />;
-      default:
-        return <ConversionForm variant="single" />;
+      const results = await CurrencyService.bulkConvert(fromCurrency, toCurrencies, amount)
+      
+      setConversionResult({
+        from: fromCurrency,
+        amount: amount,
+        bulkResults: results,
+        timestamp: new Date().toISOString()
+      })
+
+      if (user) {
+        UserService.incrementRequestCount(user.userId, toCurrencies.length)
+        setUser(UserService.getCurrentUser())
+      }
+
+      setSuccess(`Bulk conversion completed for ${toCurrencies.length} currencies!`)
+      setTimeout(() => setSuccess(null), 3000)
+    } catch (err) {
+      setError(err.message)
+      setTimeout(() => setError(null), 5000)
+    } finally {
+      setLoading(false)
     }
-  };
+  }
+
+  const handleLogin = (email, planTier = 'free') => {
+    const userData = UserService.createUser(email, planTier)
+    setUser(userData)
+    setSuccess('Successfully signed in!')
+    setTimeout(() => setSuccess(null), 3000)
+  }
+
+  const handleLogout = () => {
+    UserService.logout()
+    setUser(null)
+    setSuccess('Successfully signed out!')
+    setTimeout(() => setSuccess(null), 3000)
+  }
 
   return (
     <div className="min-h-screen bg-bg">
-      <Navbar />
+      <Navbar 
+        user={user} 
+        onLogin={handleLogin} 
+        onLogout={handleLogout}
+      />
       
-      {/* Hero Section */}
-      <div className="bg-gradient-to-br from-primary to-blue-600 text-white">
-        <div className="max-w-6xl mx-auto px-4 py-16 text-center">
-          <h1 className="text-5xl font-bold mb-6 animate-fade-in">
-            Real-time Currency Exchange
-          </h1>
-          <p className="text-xl mb-8 opacity-90 animate-slide-up max-w-2xl mx-auto">
-            Get accurate, up-to-the-minute exchange rates with high availability and developer-friendly APIs
-          </p>
-          <div className="flex flex-col sm:flex-row items-center justify-center space-y-4 sm:space-y-0 sm:space-x-4">
-            <Button 
-              size="lg" 
-              variant="accent"
-              onClick={() => setActiveTab('converter')}
-              className="w-full sm:w-auto"
-            >
-              Start Converting
-            </Button>
-            <Button 
-              size="lg" 
-              variant="outline"
-              onClick={() => setActiveTab('api')}
-              className="w-full sm:w-auto bg-white/10 border-white/20 text-white hover:bg-white/20"
-            >
-              View API Docs
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      {/* Navigation Tabs */}
-      <div className="bg-surface border-b border-gray-200 sticky top-0 z-10">
-        <div className="max-w-6xl mx-auto px-4">
-          <nav className="flex space-x-8 overflow-x-auto">
-            {tabs.map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center space-x-2 py-4 px-2 border-b-2 font-medium text-sm whitespace-nowrap transition-all duration-200 ${
-                    activeTab === tab.id
-                      ? 'border-primary text-primary'
-                      : 'border-transparent text-text-secondary hover:text-text-primary hover:border-gray-300'
-                  }`}
-                >
-                  <Icon className="w-4 h-4" />
-                  <span>{tab.name}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-      </div>
-
-      {/* Main Content */}
       <main className="max-w-6xl mx-auto px-4 py-8">
-        {renderTabContent()}
-      </main>
+        {error && (
+          <Alert type="error" message={error} className="mb-6" />
+        )}
+        
+        {success && (
+          <Alert type="success" message={success} className="mb-6" />
+        )}
 
-      {/* Footer */}
-      <footer className="bg-surface border-t border-gray-200 mt-16">
-        <div className="max-w-6xl mx-auto px-4 py-8">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
-            <div className="col-span-1 md:col-span-2">
-              <div className="flex items-center space-x-3 mb-4">
-                <div className="flex items-center justify-center w-8 h-8 bg-primary rounded-lg">
-                  <TrendingUp className="w-5 h-5 text-white" />
+        <div className="text-center mb-12">
+          <h1 className="text-5xl font-bold text-text-primary mb-4">
+            Swift<span className="text-primary">Rate</span>
+          </h1>
+          <p className="text-xl text-text-secondary max-w-2xl mx-auto">
+            Real-time currency exchange rates, instantly accessible. 
+            Get accurate conversions and historical data for informed financial decisions.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-12">
+          <div className="space-y-6">
+            <ConversionForm 
+              onConvert={handleConversion}
+              onBulkConvert={handleBulkConversion}
+              loading={loading}
+              user={user}
+            />
+            
+            {conversionResult && (
+              <RateDisplay 
+                result={conversionResult}
+                variant={conversionResult.bulkResults ? "bulk" : "single"}
+              />
+            )}
+          </div>
+
+          <div className="space-y-6">
+            <div className="bg-surface rounded-lg shadow-card p-6">
+              <h2 className="text-2xl font-semibold text-text-primary mb-4">
+                Popular Exchange Rates
+              </h2>
+              <DataTable 
+                data={popularRates}
+                variant="basic"
+              />
+            </div>
+
+            {user && (
+              <div className="bg-surface rounded-lg shadow-card p-6">
+                <h3 className="text-lg font-semibold text-text-primary mb-4">
+                  Usage Statistics
+                </h3>
+                <div className="space-y-3">
+                  <div className="flex justify-between">
+                    <span className="text-text-secondary">Plan:</span>
+                    <span className="font-medium capitalize">{user.planTier}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-text-secondary">Requests Used:</span>
+                    <span className="font-medium">{user.requestCount}/{user.requestLimit}</span>
+                  </div>
+                  <div className="w-full bg-gray-200 rounded-full h-2">
+                    <div 
+                      className="bg-primary h-2 rounded-full transition-all duration-300"
+                      style={{ width: `${(user.requestCount / user.requestLimit) * 100}%` }}
+                    ></div>
+                  </div>
+                  {user.planTier === 'free' && user.requestCount > user.requestLimit * 0.8 && (
+                    <p className="text-sm text-accent">
+                      Consider upgrading to Pro for unlimited requests!
+                    </p>
+                  )}
                 </div>
-                <span className="text-lg font-bold text-text-primary">SwiftRate</span>
               </div>
-              <p className="text-text-secondary mb-4 max-w-md">
-                Real-time currency exchange rates, instantly accessible. Built for developers and businesses who need reliable financial data.
-              </p>
-              <p className="text-xs text-text-secondary">
-                © 2024 SwiftRate. All rights reserved.
-              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Features Section */}
+        <div className="bg-surface rounded-lg shadow-card p-8 mb-12">
+          <h2 className="text-2xl font-semibold text-text-primary mb-8 text-center">
+            Why Choose SwiftRate?
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="text-center">
+              <div className="w-12 h-12 bg-primary rounded-lg mx-auto mb-4 flex items-center justify-center">
+                <span className="text-white font-bold">⚡</span>
+              </div>
+              <h3 className="font-semibold text-text-primary mb-2">Real-time Rates</h3>
+              <p className="text-sm text-text-secondary">Get the most current exchange rates updated every minute</p>
             </div>
-            
-            <div>
-              <h3 className="font-semibold text-text-primary mb-4">Product</h3>
-              <ul className="space-y-2 text-sm text-text-secondary">
-                <li><a href="#" className="hover:text-primary transition-colors duration-200">Currency Converter</a></li>
-                <li><a href="#" className="hover:text-primary transition-colors duration-200">Live Rates</a></li>
-                <li><a href="#" className="hover:text-primary transition-colors duration-200">Historical Data</a></li>
-                <li><a href="#" className="hover:text-primary transition-colors duration-200">API Access</a></li>
-              </ul>
+            <div className="text-center">
+              <div className="w-12 h-12 bg-accent rounded-lg mx-auto mb-4 flex items-center justify-center">
+                <span className="text-white font-bold">🛡️</span>
+              </div>
+              <h3 className="font-semibold text-text-primary mb-2">High Availability</h3>
+              <p className="text-sm text-text-secondary">99.9% uptime with automatic fallback providers</p>
             </div>
-            
-            <div>
-              <h3 className="font-semibold text-text-primary mb-4">Support</h3>
-              <ul className="space-y-2 text-sm text-text-secondary">
-                <li><a href="#" className="hover:text-primary transition-colors duration-200">Documentation</a></li>
-                <li><a href="#" className="hover:text-primary transition-colors duration-200">API Reference</a></li>
-                <li><a href="#" className="hover:text-primary transition-colors duration-200">Contact Support</a></li>
-                <li><a href="#" className="hover:text-primary transition-colors duration-200">Status Page</a></li>
-              </ul>
+            <div className="text-center">
+              <div className="w-12 h-12 bg-primary rounded-lg mx-auto mb-4 flex items-center justify-center">
+                <span className="text-white font-bold">🔧</span>
+              </div>
+              <h3 className="font-semibold text-text-primary mb-2">Developer API</h3>
+              <p className="text-sm text-text-secondary">Easy integration with REST API and SDKs</p>
+            </div>
+            <div className="text-center">
+              <div className="w-12 h-12 bg-accent rounded-lg mx-auto mb-4 flex items-center justify-center">
+                <span className="text-white font-bold">📊</span>
+              </div>
+              <h3 className="font-semibold text-text-primary mb-2">Bulk Conversion</h3>
+              <p className="text-sm text-text-secondary">Convert multiple currencies at once for efficiency</p>
             </div>
           </div>
         </div>
-      </footer>
+
+        {/* Pricing Section */}
+        <div className="bg-surface rounded-lg shadow-card p-8">
+          <h2 className="text-2xl font-semibold text-text-primary mb-8 text-center">
+            Choose Your Plan
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="border border-gray-200 rounded-lg p-6 text-center">
+              <h3 className="text-lg font-semibold text-text-primary mb-2">Free</h3>
+              <p className="text-3xl font-bold text-primary mb-4">$0<span className="text-base font-normal">/mo</span></p>
+              <ul className="text-sm text-text-secondary space-y-2 mb-6">
+                <li>• 100 requests/month</li>
+                <li>• Basic currency conversion</li>
+                <li>• Standard support</li>
+              </ul>
+              {!user || user.planTier === 'free' ? (
+                <div className="text-sm text-accent">Current Plan</div>
+              ) : (
+                <button className="w-full py-2 px-4 border border-primary text-primary rounded-md hover:bg-primary hover:text-white transition-colors">
+                  Downgrade
+                </button>
+              )}
+            </div>
+            
+            <div className="border-2 border-primary rounded-lg p-6 text-center relative">
+              <div className="absolute -top-3 left-1/2 transform -translate-x-1/2 bg-primary text-white px-3 py-1 rounded-full text-sm">
+                Popular
+              </div>
+              <h3 className="text-lg font-semibold text-text-primary mb-2">Pro</h3>
+              <p className="text-3xl font-bold text-primary mb-4">$15<span className="text-base font-normal">/mo</span></p>
+              <ul className="text-sm text-text-secondary space-y-2 mb-6">
+                <li>• 10,000 requests/month</li>
+                <li>• Historical data access</li>
+                <li>• Bulk conversion</li>
+                <li>• Priority support</li>
+              </ul>
+              {user?.planTier === 'pro' ? (
+                <div className="text-sm text-accent">Current Plan</div>
+              ) : (
+                <button 
+                  onClick={() => user && setUser({...user, planTier: 'pro', requestLimit: 10000})}
+                  className="w-full py-2 px-4 bg-primary text-white rounded-md hover:bg-blue-600 transition-colors"
+                >
+                  Upgrade to Pro
+                </button>
+              )}
+            </div>
+            
+            <div className="border border-gray-200 rounded-lg p-6 text-center">
+              <h3 className="text-lg font-semibold text-text-primary mb-2">Enterprise</h3>
+              <p className="text-3xl font-bold text-primary mb-4">Custom</p>
+              <ul className="text-sm text-text-secondary space-y-2 mb-6">
+                <li>• Unlimited requests</li>
+                <li>• Custom integrations</li>
+                <li>• Dedicated support</li>
+                <li>• SLA guarantees</li>
+              </ul>
+              <button className="w-full py-2 px-4 border border-primary text-primary rounded-md hover:bg-primary hover:text-white transition-colors">
+                Contact Sales
+              </button>
+            </div>
+          </div>
+        </div>
+      </main>
     </div>
-  );
+  )
 }
 
-export default App;
+export default App

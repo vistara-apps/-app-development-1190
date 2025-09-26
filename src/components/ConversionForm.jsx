@@ -1,220 +1,210 @@
-import React, { useState, useEffect } from 'react';
-import { ArrowRightLeft, Loader2, RefreshCw } from 'lucide-react';
-import { SUPPORTED_CURRENCIES, fetchExchangeRates, convertCurrency, formatCurrencyAmount } from '../services/currencyApi';
-import Button from './Button';
-import Input from './Input';
-import Alert from './Alert';
+import React, { useState } from 'react'
+import { ArrowRightLeft, Plus, Minus } from 'lucide-react'
+import Button from './Button'
+import Input from './Input'
+import { SUPPORTED_CURRENCIES } from '../constants/currencies'
 
-const ConversionForm = ({ variant = 'single' }) => {
-  const [fromCurrency, setFromCurrency] = useState('USD');
-  const [toCurrency, setToCurrency] = useState('EUR');
-  const [amount, setAmount] = useState('100');
-  const [convertedAmount, setConvertedAmount] = useState(null);
-  const [exchangeRates, setExchangeRates] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [lastUpdated, setLastUpdated] = useState(null);
+const ConversionForm = ({ onConvert, onBulkConvert, loading, user }) => {
+  const [mode, setMode] = useState('single') // 'single' or 'bulk'
+  const [fromCurrency, setFromCurrency] = useState('USD')
+  const [toCurrency, setToCurrency] = useState('EUR')
+  const [amount, setAmount] = useState('100')
+  const [bulkCurrencies, setBulkCurrencies] = useState(['EUR', 'GBP'])
 
-  // Fetch exchange rates on component mount and when base currency changes
-  useEffect(() => {
-    loadExchangeRates();
-  }, [fromCurrency]);
-
-  const loadExchangeRates = async () => {
-    setLoading(true);
-    setError(null);
+  const handleSubmit = (e) => {
+    e.preventDefault()
+    const parsedAmount = parseFloat(amount)
     
-    try {
-      const data = await fetchExchangeRates(fromCurrency);
-      setExchangeRates(data);
-      setLastUpdated(new Date(data.timestamp));
-      
-      // Auto-convert if amount is entered
-      if (amount && !isNaN(amount)) {
-        performConversion(data);
-      }
-    } catch (err) {
-      setError(err.message);
-      setConvertedAmount(null);
-    } finally {
-      setLoading(false);
+    if (!parsedAmount || parsedAmount <= 0) {
+      return
     }
-  };
-
-  const performConversion = (rates = exchangeRates) => {
-    if (!rates || !amount || isNaN(amount)) {
-      setConvertedAmount(null);
-      return;
-    }
-
-    try {
-      const fromRate = rates.rates[fromCurrency] || 1;
-      const toRate = rates.rates[toCurrency];
-      
-      if (!toRate) {
-        throw new Error(`Exchange rate not available for ${toCurrency}`);
-      }
-
-      const result = convertCurrency(parseFloat(amount), fromRate, toRate);
-      setConvertedAmount(result);
-      setError(null);
-    } catch (err) {
-      setError(err.message);
-      setConvertedAmount(null);
-    }
-  };
-
-  const handleAmountChange = (value) => {
-    setAmount(value);
-    if (value && !isNaN(value) && exchangeRates) {
-      performConversion();
+    
+    if (mode === 'single') {
+      onConvert(fromCurrency, toCurrency, parsedAmount)
     } else {
-      setConvertedAmount(null);
+      onBulkConvert(fromCurrency, bulkCurrencies, parsedAmount)
     }
-  };
+  }
 
-  const handleSwapCurrencies = () => {
-    const temp = fromCurrency;
-    setFromCurrency(toCurrency);
-    setToCurrency(temp);
-    setConvertedAmount(null);
-  };
+  const swapCurrencies = () => {
+    setFromCurrency(toCurrency)
+    setToCurrency(fromCurrency)
+  }
 
-  const getCurrentRate = () => {
-    if (!exchangeRates) return null;
-    
-    const fromRate = exchangeRates.rates[fromCurrency] || 1;
-    const toRate = exchangeRates.rates[toCurrency];
-    
-    if (!toRate) return null;
-    
-    return convertCurrency(1, fromRate, toRate);
-  };
+  const addBulkCurrency = () => {
+    const availableCurrencies = SUPPORTED_CURRENCIES.filter(
+      curr => curr.code !== fromCurrency && !bulkCurrencies.includes(curr.code)
+    )
+    if (availableCurrencies.length > 0) {
+      setBulkCurrencies([...bulkCurrencies, availableCurrencies[0].code])
+    }
+  }
 
-  const currentRate = getCurrentRate();
+  const removeBulkCurrency = (index) => {
+    setBulkCurrencies(bulkCurrencies.filter((_, i) => i !== index))
+  }
+
+  const updateBulkCurrency = (index, value) => {
+    const newCurrencies = [...bulkCurrencies]
+    newCurrencies[index] = value
+    setBulkCurrencies(newCurrencies)
+  }
+
+  const isProUser = user?.planTier === 'pro' || user?.planTier === 'enterprise'
 
   return (
-    <div className="bg-surface rounded-lg shadow-card p-6 animate-fade-in">
+    <div className="bg-surface rounded-lg shadow-card p-6">
       <div className="flex items-center justify-between mb-6">
-        <h2 className="text-2xl font-semibold text-text-primary">Currency Converter</h2>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={loadExchangeRates}
-          disabled={loading}
-          className="flex items-center space-x-2"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          <span className="hidden sm:inline">Refresh</span>
-        </Button>
+        <h2 className="text-2xl font-semibold text-text-primary">
+          Currency Converter
+        </h2>
+        
+        <div className="flex bg-gray-100 rounded-lg p-1">
+          <button
+            onClick={() => setMode('single')}
+            className={`px-3 py-1 rounded-md text-sm font-medium transition-colors ${
+              mode === 'single'
+                ? 'bg-white text-primary shadow-sm'
+                : 'text-text-secondary hover:text-primary'
+            }`}
+          >
+            Single
+          </button>
+          <button
+            onClick={() => setMode('bulk')}
+            disabled={!isProUser}
+            className={`px-3 py-1 rounded-md text-sm font-medium transition-colors ${
+              mode === 'bulk'
+                ? 'bg-white text-primary shadow-sm'
+                : 'text-text-secondary hover:text-primary disabled:text-gray-400 disabled:cursor-not-allowed'
+            }`}
+          >
+            Bulk {!isProUser && '(Pro)'}
+          </button>
+        </div>
       </div>
 
-      {error && (
-        <Alert variant="error" className="mb-6">
-          {error}
-        </Alert>
-      )}
-
-      <div className="space-y-6">
+      <form onSubmit={handleSubmit} className="space-y-6">
         {/* Amount Input */}
-        <div>
-          <label className="block text-sm font-medium text-text-secondary mb-2">
-            Amount
-          </label>
-          <Input
-            type="text"
-            value={amount}
-            onChange={(e) => handleAmountChange(e.target.value)}
-            placeholder="Enter amount"
-            className="text-lg font-semibold"
-          />
-        </div>
+        <Input
+          type="number"
+          label="Amount"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          placeholder="Enter amount"
+          step="0.01"
+          min="0"
+          required
+        />
 
-        {/* Currency Selection */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-text-secondary mb-2">
-              From
-            </label>
-            <select
-              value={fromCurrency}
-              onChange={(e) => setFromCurrency(e.target.value)}
-              className="w-full px-4 py-3 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary focus:border-transparent transition-all duration-200"
-            >
-              {SUPPORTED_CURRENCIES.map((currency) => (
-                <option key={currency.code} value={currency.code}>
-                  {currency.code} - {currency.name}
-                </option>
-              ))}
-            </select>
-          </div>
+        {/* From Currency */}
+        <Input
+          variant="select"
+          label="From Currency"
+          value={fromCurrency}
+          onChange={(e) => setFromCurrency(e.target.value)}
+        >
+          {SUPPORTED_CURRENCIES.map(currency => (
+            <option key={currency.code} value={currency.code}>
+              {currency.code} - {currency.name}
+            </option>
+          ))}
+        </Input>
 
-          <div>
-            <label className="block text-sm font-medium text-text-secondary mb-2">
-              To
-            </label>
-            <select
+        {mode === 'single' ? (
+          /* Single Currency Conversion */
+          <div className="space-y-4">
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={swapCurrencies}
+                className="p-2 text-text-secondary hover:text-primary transition-colors"
+                title="Swap currencies"
+              >
+                <ArrowRightLeft className="w-5 h-5" />
+              </button>
+            </div>
+
+            <Input
+              variant="select"
+              label="To Currency"
               value={toCurrency}
               onChange={(e) => setToCurrency(e.target.value)}
-              className="w-full px-4 py-3 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary focus:border-transparent transition-all duration-200"
             >
-              {SUPPORTED_CURRENCIES.map((currency) => (
+              {SUPPORTED_CURRENCIES.map(currency => (
                 <option key={currency.code} value={currency.code}>
                   {currency.code} - {currency.name}
                 </option>
               ))}
-            </select>
+            </Input>
           </div>
-        </div>
+        ) : (
+          /* Bulk Currency Conversion */
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <label className="block text-sm font-medium text-text-primary">
+                To Currencies
+              </label>
+              <button
+                type="button"
+                onClick={addBulkCurrency}
+                disabled={bulkCurrencies.length >= 10}
+                className="flex items-center text-sm text-primary hover:text-blue-600 transition-colors disabled:text-gray-400 disabled:cursor-not-allowed"
+              >
+                <Plus className="w-4 h-4 mr-1" />
+                Add Currency
+              </button>
+            </div>
 
-        {/* Swap Button */}
-        <div className="flex justify-center">
-          <Button
-            variant="outline"
-            onClick={handleSwapCurrencies}
-            className="flex items-center space-x-2"
-          >
-            <ArrowRightLeft className="w-4 h-4" />
-            <span>Swap</span>
-          </Button>
-        </div>
-
-        {/* Conversion Result */}
-        {loading ? (
-          <div className="flex items-center justify-center py-8">
-            <Loader2 className="w-6 h-6 animate-spin text-primary" />
-            <span className="ml-2 text-text-secondary">Loading rates...</span>
-          </div>
-        ) : convertedAmount !== null ? (
-          <div className="bg-bg rounded-lg p-6 animate-slide-up">
-            <div className="text-center">
-              <div className="text-3xl font-bold text-text-primary mb-2">
-                {formatCurrencyAmount(convertedAmount, toCurrency)}
-              </div>
-              <div className="text-text-secondary">
-                {amount} {fromCurrency} = {convertedAmount.toFixed(4)} {toCurrency}
-              </div>
-              {currentRate && (
-                <div className="text-sm text-text-secondary mt-2">
-                  1 {fromCurrency} = {currentRate.toFixed(4)} {toCurrency}
+            <div className="space-y-3">
+              {bulkCurrencies.map((currency, index) => (
+                <div key={index} className="flex items-center space-x-2">
+                  <select
+                    value={currency}
+                    onChange={(e) => updateBulkCurrency(index, e.target.value)}
+                    className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
+                  >
+                    {SUPPORTED_CURRENCIES
+                      .filter(curr => curr.code !== fromCurrency)
+                      .map(curr => (
+                        <option key={curr.code} value={curr.code}>
+                          {curr.code} - {curr.name}
+                        </option>
+                      ))}
+                  </select>
+                  {bulkCurrencies.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeBulkCurrency(index)}
+                      className="p-2 text-text-secondary hover:text-red-500 transition-colors"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
-              )}
+              ))}
             </div>
           </div>
-        ) : null}
-
-        {/* Last Updated */}
-        {lastUpdated && (
-          <div className="text-xs text-text-secondary text-center">
-            Last updated: {lastUpdated.toLocaleString()}
-            {exchangeRates && (
-              <span className="ml-2">• Source: {exchangeRates.provider}</span>
-            )}
-          </div>
         )}
-      </div>
-    </div>
-  );
-};
 
-export default ConversionForm;
+        <Button
+          type="submit"
+          variant="primary"
+          loading={loading}
+          className="w-full"
+          disabled={mode === 'bulk' && !isProUser}
+        >
+          {loading ? 'Converting...' : `Convert ${mode === 'bulk' ? 'All' : ''}`}
+        </Button>
+
+        {mode === 'bulk' && !isProUser && (
+          <p className="text-sm text-text-secondary text-center">
+            Bulk conversion is available for Pro and Enterprise users.
+          </p>
+        )}
+      </form>
+    </div>
+  )
+}
+
+export default ConversionForm
